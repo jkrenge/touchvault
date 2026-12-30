@@ -16,7 +16,7 @@ test: $(BIN)
 
 .PHONY: install test
 
-.build/keychain-test: Tests/Keychain.swift Sources/Vault.swift Makefile
+.build/keychain-test: Tests/Keychain.swift Sources/Vault.swift Sources/Credential.swift Makefile
 	mkdir -p .build
 	swiftc -target $(TARGET) $(filter %.swift,$^) -o $@
 	codesign -f -s - --options runtime $@

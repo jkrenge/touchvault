@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p .build/tests
 flags=(-target "${TARGET:-$(uname -m)-apple-macosx13.0}" -D FIXTURE -import-objc-header Sources/Audit.h -lbsm)
-sources=(Sources/{Agent,Vault,Peer,Policy,Lifetime}.swift Tests/Fixture.swift)
+sources=(Sources/{Agent,Vault,Credential,Peer,Policy,Lifetime}.swift Tests/Fixture.swift)
 swiftc "${flags[@]}" "${sources[@]}" Tests/Boundaries.swift -o .build/tests/boundaries
 HOME=/nonexistent .build/tests/boundaries
 swiftc "${flags[@]}" "${sources[@]}" Sources/main.swift -o .build/tests/cli
@@ -46,7 +46,7 @@ sleep 1.3
 test "$("$cli" status "$name")" = locked
 reject "$cli" run "$name" -- true
 
-test "$("$cli" --version)" = "touchvault 1.0.1"
+test "$("$cli" --version)" = "touchvault 1.1.0"
 reject "$cli" unlock "$name" --ttl 1h --ttl 2h
 reject "$cli" run "$name" --once --delivery file -- true
 "$cli" run "$name" --once --delivery fd -- python3 -c '
@@ -146,3 +146,48 @@ printf '{}' > "$policy"
 chmod 666 "$policy"
 reject "$cli" unlock "$name"
 echo "Session, identity, delivery and policy tests passed"
+
+rm "$policy"
+# Cover both cached and one-time delivery without displaying actual values.
+for type in custom token; do
+    profile="${name}_$type"
+    description=$("$cli" describe "$profile")
+    [[ "$description" == *Locked && "$description" != *sample-* ]]
+    if test "$type" = custom; then
+        [[ "$description" == *CLIENT_ID* && "$description" == *CLIENT_SECRET* ]]
+    else
+        [[ "$description" == *DEMO_TOKEN* && "$description" != *Secret:* ]]
+    fi
+    for mode in once cached; do
+        once=--once
+        if test "$mode" = cached; then
+            "$cli" unlock "$profile" --ttl 1m
+            once=
+            description=$("$cli" describe "$profile")
+            [[ "$description" == *Unlocked && "$description" != *sample-* ]]
+        fi
+        for delivery in env fd; do
+            CLIENT_ID=old CLIENT_SECRET=old DEMO_TOKEN=old "$cli" run "$profile" $once --delivery "$delivery" -- python3 -c '
+import json, os, sys
+profile, mode = sys.argv[1:]
+if profile.endswith("_token"):
+    fields = {"DEMO_TOKEN":"sample-token"}
+    expected = {"token":"sample-token"}
+else:
+    fields = {"CLIENT_ID":"sample-key", "CLIENT_SECRET":"sample-secret"}
+    expected = {"key":"sample-key", "secret":"sample-secret"}
+assert profile.upper()+"_ACCESS_KEY" not in os.environ
+assert profile.upper()+"_ACCESS_KEY_SECRET" not in os.environ
+if mode=="fd":
+    assert not set(fields).intersection(os.environ)
+    with os.fdopen(int(os.environ["TOUCHVAULT_FD"])) as f:
+        assert json.load(f)==expected
+else:
+    assert "TOUCHVAULT_FD" not in os.environ
+    assert all(os.getenv(k)==v for k,v in fields.items())
+' "$profile" "$delivery"
+        done
+    done
+    "$cli" lock "$profile"
+done
+echo "Custom mapping, token and describe tests passed"

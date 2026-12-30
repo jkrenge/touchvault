@@ -3,7 +3,9 @@ import Darwin
 
 let usage = """
 TouchVault \(version)
-touchvault add PROFILE
+touchvault add PROFILE [--key-env NAME] [--secret-env NAME]
+touchvault add PROFILE --token-env NAME
+touchvault describe PROFILE
 touchvault unlock PROFILE [--ttl 1h] [--keep-on-screen-lock]
 touchvault status [PROFILE]
 touchvault run PROFILE [--once] [--delivery env|fd] -- COMMAND [ARG ...]
@@ -22,20 +24,17 @@ func hidden(_ prompt: String) throws -> String {
     return value
 }
 
-func execute(_ command: [String], pair: Pair, name: String, useFD: Bool) throws {
-    let prefix = name.uppercased()
-    let key = prefix + "_ACCESS_KEY"
-    let secret = key + "_SECRET"
+func execute(_ command: [String], credential: Credential, useFD: Bool) throws {
+    let fields = try credential.bindings()
     unsetenv("TOUCHVAULT_FD")
     if useFD {
-        unsetenv(key)
-        unsetenv(secret)
+        for (name, _) in fields { unsetenv(name) }
         var sockets: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else { throw Failure("Cannot create delivery channel.") }
         defer { close(sockets[1]) }
         let fd = fcntl(sockets[0], F_DUPFD, 3)
         close(sockets[0])
-        let data = try JSONEncoder().encode(pair)
+        let data = try JSONEncoder().encode(credential.values)
         // The child cannot drain the socket until exec. Queue even a fully
         // JSON-escaped pair in one nonblocking write or fail before exec.
         var capacity: Int32 = 65536
@@ -46,8 +45,9 @@ func execute(_ command: [String], pair: Pair, name: String, useFD: Bool) throws 
               data.withUnsafeBytes({ send(sockets[1], $0.baseAddress, $0.count, MSG_DONTWAIT) }) == data.count,
               setenv("TOUCHVAULT_FD", String(fd), 1) == 0 else { throw Failure("Cannot deliver credential descriptor.") }
     } else {
-        guard setenv(key, pair.key, 1) == 0, setenv(secret, pair.secret, 1) == 0
-        else { throw Failure("Cannot deliver credential environment.") }
+        for (name, value) in fields {
+            guard setenv(name, value, 1) == 0 else { throw Failure("Cannot deliver credential environment.") }
+        }
     }
     signal(SIGPIPE, SIG_DFL)
     var argv = command.map { strdup($0) } + [nil]
@@ -75,9 +75,9 @@ func run(_ agent: Agent, _ options: [String]) throws {
     let policy = try Policy.read(name)
     guard !policy.requireFD || delivery == "fd" else { throw Failure("Profile requires --delivery fd.") }
     guard !policy.onceOnly || once else { throw Failure("Profile requires --once.") }
-    let pair: Pair
+    let credential: Credential
     if once {
-        pair = try Runtime.exclusive {
+        credential = try Runtime.exclusive {
             guard try agent.idle() else { throw Failure("Lock the cached session before using --once.") }
             let lifetime = try Lifetime(keep: false)
             guard lifetime.active() else { throw Failure("Active desktop required.") }
@@ -85,7 +85,7 @@ func run(_ agent: Agent, _ options: [String]) throws {
             guard !executable.isEmpty, executable.count <= 120,
                   executable.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) })
             else { throw Failure("Invalid executable name for Touch ID prompt.") }
-            let credential = try unlockPair(name, "Use \(name) once with \(executable) without caching")
+            let credential = try unlockCredential(name, "Use \(name) once with \(executable) without caching")
             guard lifetime.active() else { throw Failure("Desktop no longer active.") }
             return credential
         }
@@ -93,9 +93,9 @@ func run(_ agent: Agent, _ options: [String]) throws {
         guard let data = try agent.request(Agent.get) else {
             throw Failure("Locked. Run touchvault unlock \(name).")
         }
-        pair = try JSONDecoder().decode(Pair.self, from: data)
+        credential = try JSONDecoder().decode(Credential.self, from: data)
     }
-    try execute(command, pair: pair, name: name, useFD: delivery == "fd")
+    try execute(command, credential: credential, useFD: delivery == "fd")
 }
 
 func main(_ args: [String]) throws {
@@ -125,11 +125,21 @@ func main(_ args: [String]) throws {
     let agent = try Agent(args[1])
     let name = agent.name
     switch args[0] {
-    case "add" where args.count == 2:
-        let pair = try Pair(key: hidden("Access key: "), secret: hidden("Access key secret: "))
+    case "describe" where args.count == 2:
+        let mapping = try profileMapping(name)
+        print(try mapping.describe(name, unlocked: agent.request(Agent.status) != nil))
+    case "add":
+        let mapping = try Mapping.parse(name, args.dropFirst(2))
+        let values: Values
+        switch mapping {
+        case .pair:
+            values = try Values(key: hidden("Access key: "), secret: hidden("Access key secret: "))
+        case .token:
+            values = try Values(token: hidden("Token: "))
+        }
         try Runtime.exclusive {
             guard try agent.idle() else { throw Failure("Lock this profile first.") }
-            try Vault.add(name, pair)
+            try Vault.add(name, Credential(mapping: mapping, values: values))
         }
         print("Stored \(name) in Keychain. Locked.")
     case "unlock":

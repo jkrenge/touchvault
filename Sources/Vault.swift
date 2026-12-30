@@ -7,14 +7,10 @@ struct Failure: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
-struct Pair: Codable {
-    let key: String
-    let secret: String
-}
-
 // Only the public half of the device key is needed for enrollment.
 struct Envelope: Codable {
     let version: Int?
+    let mapping: Mapping?
     let deviceKey: Data
     let ephemeralPublic: Data
     let ciphertext: Data
@@ -24,7 +20,8 @@ struct Envelope: Codable {
                                       sharedInfo: Data(name.utf8), outputByteCount: 32)
     }
 
-    init(_ pair: Pair, for name: String) throws {
+    init(_ credential: Credential, for name: String) throws {
+        _ = try credential.bindings()
         var error: Unmanaged<CFError>?
         guard let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                 [.privateKeyUsage, .biometryCurrentSet], &error) else {
@@ -33,18 +30,28 @@ struct Envelope: Codable {
         let device = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: acl)
         let ephemeral = P256.KeyAgreement.PrivateKey()
         let shared = try ephemeral.sharedSecretFromKeyAgreement(with: device.publicKey)
-        version = 1
+        mapping = credential.mapping == .defaults(name) ? nil : credential.mapping
+        version = mapping == nil ? 1 : 2
         deviceKey = device.dataRepresentation
         ephemeralPublic = ephemeral.publicKey.x963Representation
-        ciphertext = try AES.GCM.seal(JSONEncoder().encode(pair), using: Self.derive(shared, name)).combined!
+        ciphertext = try AES.GCM.seal(JSONEncoder().encode(credential.values),
+                                      using: Self.derive(shared, name),
+                                      authenticating: mapping?.associatedData ?? Data()).combined!
     }
 
-    func open(for name: String, reason: String = "Verify TouchVault test credentials") throws -> Pair {
+    func metadata(for name: String) throws -> Mapping {
         // Early builds wrote this same format with no version field.
-        guard (version ?? 1) == 1, ephemeralPublic.count == 65, !deviceKey.isEmpty,
+        guard (version ?? 1) == (mapping == nil ? 1 : 2), ephemeralPublic.count == 65, !deviceKey.isEmpty,
               ciphertext.count >= 28, ciphertext.count < 65536 else {
             throw Failure("Unsupported or malformed Keychain entry.")
         }
+        let result = mapping ?? .defaults(name)
+        try result.validate()
+        return result
+    }
+
+    func open(for name: String, reason: String = "Verify TouchVault test credentials") throws -> Credential {
+        let fields = try metadata(for: name)
         let context = LAContext()
         context.localizedReason = reason
         context.localizedFallbackTitle = ""
@@ -66,11 +73,11 @@ struct Envelope: Codable {
         let peer = try P256.KeyAgreement.PublicKey(x963Representation: ephemeralPublic)
         let shared = try device.sharedSecretFromKeyAgreement(with: peer)
         let data = try AES.GCM.open(AES.GCM.SealedBox(combined: ciphertext),
-                                    using: Self.derive(shared, name))
-        let pair = try JSONDecoder().decode(Pair.self, from: data)
-        guard [pair.key, pair.secret].allSatisfy({ !$0.isEmpty && $0.utf8.count < 4095 && !$0.utf8.contains(0) })
-        else { throw Failure("Invalid credential data.") }
-        return pair
+                                    using: Self.derive(shared, name),
+                                    authenticating: mapping?.associatedData ?? Data())
+        let credential = Credential(mapping: fields, values: try JSONDecoder().decode(Values.self, from: data))
+        _ = try credential.bindings()
+        return credential
     }
 }
 
@@ -90,9 +97,9 @@ enum Vault {
         }
     }
 
-    static func add(_ name: String, _ pair: Pair) throws {
+    static func add(_ name: String, _ credential: Credential) throws {
         var item = query(name)
-        item[kSecValueData as String] = try JSONEncoder().encode(Envelope(pair, for: name))
+        item[kSecValueData as String] = try JSONEncoder().encode(Envelope(credential, for: name))
         try check(SecItemAdd(item as CFDictionary, nil))
     }
 

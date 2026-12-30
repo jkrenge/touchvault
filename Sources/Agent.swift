@@ -125,9 +125,9 @@ struct Agent {
             fd = try endpoint(true)
             let reason = "Unlock \(name) for \(duration(seconds))" +
                 (keep ? ", including during screen lock, sleep and user switching" : ", until screen lock or sleep")
-            let pair = try unlockPair(name, reason)
+            let credential = try unlockCredential(name, reason)
             guard lifetime.active(), listen(fd, 8) == 0 else { throw Failure("Unable to start session.") }
-            return try JSONEncoder().encode(pair)
+            return try JSONEncoder().encode(credential)
         }
         let deadline = ContinuousClock.now + .seconds(seconds)
         try FileHandle.standardOutput.write(contentsOf: Data("ready".utf8))

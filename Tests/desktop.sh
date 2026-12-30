@@ -4,7 +4,7 @@ set -euo pipefail
 mkdir -p .build/tests
 cli=.build/tests/desktop
 swiftc -target "${TARGET:-$(uname -m)-apple-macosx13.0}" -D FIXTURE -D LIVE_DESKTOP \
-  -import-objc-header Sources/Audit.h Sources/{main,Agent,Vault,Peer,Policy,Lifetime}.swift \
+  -import-objc-header Sources/Audit.h Sources/{main,Agent,Vault,Credential,Peer,Policy,Lifetime}.swift \
   Tests/Fixture.swift -lbsm -o "$cli"
 codesign -f -s - --options runtime "$cli"
 normal="desktop_$$"

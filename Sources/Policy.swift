@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-let version = "1.0.1"
+let version = "1.1.0"
 
 func ttl(_ value: String) throws -> Int {
     guard let unit = value.last, let multiplier = ["s": 1, "m": 60, "h": 3600][String(unit)],

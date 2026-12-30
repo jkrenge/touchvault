@@ -1,6 +1,6 @@
 # TouchVault
 
-Use Touch ID to give a command temporary access to an API key pair on macOS. Store the pair once in Keychain, then approve each command individually or unlock one profile for a limited time.
+Use Touch ID to give a command temporary access to a single token or API key pair on macOS. Store the credential once in Keychain, then approve each command individually or unlock one profile for a limited time.
 
 [Latest release](https://github.com/jkrenge/touchvault/releases/latest) · [MIT license](LICENSE) · [Security model](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -34,7 +34,7 @@ brew trust --formula jkrenge/touchvault/touchvault
 brew install --build-from-source jkrenge/touchvault/touchvault
 ```
 
-The formula builds the pinned release commit over HTTPS. Skip the trust command on older Homebrew versions without it. Use one installation at a time. Run `touchvault lock --all` **before upgrading**. For pre-1.0 builds, lock each profile with the old binary before switching. The Keychain format is backwards readable by 1.0. No re-enrollment is required for a normal upgrade. Keychain may ask you to approve a rebuilt executable. Check its origin first.
+The formula builds the pinned release commit over HTTPS. Skip the trust command on older Homebrew versions without it. Use one installation at a time. Run `touchvault lock --all` **before upgrading**. For pre-1.0 builds, lock each profile with the old binary before switching. TouchVault 1.1 reads existing profiles without rewriting them or asking you to re-enroll. Default key pairs still use the 1.0 format. Custom mappings and tokens require 1.1 or later. Keychain may ask you to approve a rebuilt executable. Check its origin first.
 
 ## Use a key in a script
 
@@ -46,6 +46,39 @@ touchvault run example --once -- python3 my_script.py
 Enter the access key and secret at the hidden terminal prompts. Keep a recovery copy in your password manager. The child receives `EXAMPLE_ACCESS_KEY` and `EXAMPLE_ACCESS_KEY_SECRET`. The parent shell stays unchanged. Other processes running as your user, even in another login session, can usually read the child's environment. **Use `--delivery fd` for sensitive keys** when the receiving program supports it. Profile names start with a lowercase letter and can contain up to 32 lowercase ASCII letters, digits or underscores.
 
 Use `--once` to limit access to one invocation. The prompt names the executable, which may be an interpreter or shell. It requires a fresh biometric approval, leaves no cached grant, and refuses to run while that profile is already unlocked. A command can still save what it receives.
+
+## Choose environment variable names
+
+Use the names that your script or CLI expects. These flags take **names only**. Enter values at the hidden prompts.
+
+| Profile | Command | Variables the child receives |
+|---|---|---|
+| Default pair | `touchvault add example` | `EXAMPLE_ACCESS_KEY`, `EXAMPLE_ACCESS_KEY_SECRET` |
+| Custom pair | `touchvault add api --key-env CLIENT_ID --secret-env CLIENT_SECRET` | `CLIENT_ID`, `CLIENT_SECRET` |
+| Token | `touchvault add github --token-env GH_TOKEN` | `GH_TOKEN` |
+
+For a pair, either flag can be omitted. Each omitted name keeps its original profile-based default. A token needs just one hidden value and cannot be combined with pair flags. Names are case-sensitive, start with an ASCII letter or underscore and may contain digits after the first character. The maximum is 255 characters. Duplicate names, `TOUCHVAULT_FD` and common process controls such as `PATH` and `HOME` are rejected.
+
+Inspect an existing mapping, even while locked, without displaying the values or starting an unlock session.
+
+```sh
+touchvault describe api
+```
+
+```text
+Profile:     api
+Access key:  CLIENT_ID
+Secret:      CLIENT_SECRET
+Status:      Locked
+```
+
+Check the names against the receiving program's documentation. To test a token without printing it, use a dummy value with this command.
+
+```sh
+touchvault run github --once -- sh -c 'test -n "$GH_TOKEN" && echo Ready'
+```
+
+Adding an existing name fails safely. Try a new profile name before removing an old entry. Keep your recovery copy because TouchVault has no command to reveal saved values.
 
 ## Reuse a session
 
@@ -64,7 +97,7 @@ The default is one hour. Durations range from `1s` to `24h` with s, m or h suffi
 
 ## File descriptor delivery
 
-Use `--delivery fd` to keep credential values out of the child's environment. The child gets the descriptor number in `TOUCHVAULT_FD`. Read a single JSON object to EOF and close the descriptor before launching other processes.
+Use `--delivery fd` to keep credential values out of the child's environment. The child gets the descriptor number in `TOUCHVAULT_FD`. Read a single JSON object to EOF and close the descriptor before launching other processes. Pairs use `key` and `secret` even with custom names. Tokens use a single `token` field. The CLI removes the mapped variables from the child environment in this mode.
 
 ```sh
 touchvault run example --once --delivery fd -- python3 my_script.py
@@ -75,8 +108,9 @@ import json
 import os
 
 with os.fdopen(int(os.environ.pop("TOUCHVAULT_FD"))) as stream:
-    pair = json.load(stream)
-# Use pair["key"] and pair["secret"] without printing them.
+    credential = json.load(stream)
+# Read credential["key"] and credential["secret"] for pairs,
+# or credential["token"] for a single token.
 ```
 
 ## AI coding agents
@@ -98,12 +132,12 @@ Omitted settings use the defaults above. An omitted default TTL is capped at max
 
 ## Security and testing
 
-**Any software acting as you in the unlocked login session can invoke the genuine CLI to access the pair.** Only unlock around software you trust. Prefer `--once` when running automation. See [the security model](SECURITY.md) for the remaining limits and [report vulnerabilities privately](https://github.com/jkrenge/touchvault/security/advisories/new).
+**Any software acting as you in the unlocked login session can invoke the genuine CLI to access the credential.** Only unlock around software you trust. Prefer `--once` when running automation. See [the security model](SECURITY.md) for the remaining limits and [report vulnerabilities privately](https://github.com/jkrenge/touchvault/security/advisories/new).
 
 - `make test` checks the command and agent with isolated, fake credentials.
 - `make test-desktop` uses dummy data and waits for you to lock, sleep or switch users and return. It never initiates the event.
 - `make test-keychain` creates and removes a dummy Keychain item.
-- `make test-touchid` also requests a real fingerprint to decrypt the legacy format.
+- `make test-touchid` requests biometric approval for the legacy pair, token and custom pair fixtures.
 - `make package` produces a locally signed zip and a SHA-256 checksum in `.build`.
 
 [Release checklist](RELEASING.md) · [MIT license](LICENSE)
