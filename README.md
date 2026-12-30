@@ -1,39 +1,90 @@
 # TouchVault
 
-Use an API key pair in a local command on a Touch ID Mac. Each profile has a separate unlock window. No external dependencies or network service.
+Use Touch ID to give a command temporary access to an API key pair on macOS. Store the pair once in Keychain, then approve each command individually or unlock one profile for a limited time.
 
-## Quick start
+Requires a Touch ID Mac with enrolled fingerprints, an active desktop session and a Secure Enclave. Target macOS 13 or later with current Xcode tools. Built and tested on Apple silicon.
 
-On macOS 13 or newer with Touch ID enrolled and current Xcode Command Line Tools, run `make install`. Ensure `~/.local/bin` is on your PATH.
+## Install
 
-```sh
-touchvault add gong
-touchvault unlock gong --ttl 24h
-touchvault status gong
-touchvault run gong -- python3 my_script.py
-touchvault lock gong
-```
-
-Enter the access key and secret at the two hidden terminal prompts. Keep a recovery copy in your password manager. The command after `--` receives `GONG_ACCESS_KEY` and `GONG_ACCESS_KEY_SECRET` in its environment. The parent shell stays unchanged. A script using a different naming convention needs to read these names explicitly.
-
-To check the integration without printing either value, run
+With access to the private repository, build locally from its root.
 
 ```sh
-touchvault run gong -- sh -c 'test -n "$GONG_ACCESS_KEY" && test -n "$GONG_ACCESS_KEY_SECRET" && echo Ready'
+make install
+touchvault --version
 ```
 
-Profiles start with a lowercase letter and contain up to 32 lowercase ASCII letters, digits or underscores. The uppercase profile determines the variable prefix. Unlock defaults to 24 hours. Use a shorter duration such as `15m` or `2h` to limit exposure. Access never renews the timer. Lock before starting a new window.
+Include `~/.local/bin` in PATH. For Homebrew with authenticated Git access, use the repository as a tap instead.
 
-To delete a local entry, run `touchvault remove gong` and type the profile name to confirm. Rotate or revoke the actual key separately in Gong. Removing the executable leaves Keychain entries intact.
+```sh
+brew tap jkrenge/touchvault https://github.com/jkrenge/touchvault.git
+brew install --build-from-source jkrenge/touchvault/touchvault
+```
 
-## Security model
+Use one installation at a time. Run `touchvault lock --all` **before upgrading**. For pre-1.0 builds, lock each profile with the old binary before switching. The Keychain format is backwards readable by 1.0. No re-enrollment is required for a normal upgrade. Keychain may ask you to approve a rebuilt executable. Check its origin first.
 
-- Keychain holds an AES-GCM encrypted payload, an ephemeral public key and a device-bound Secure Enclave key representation. The private key operation uses the current biometric enrollment. Adding or removing fingerprints can permanently invalidate access. Re-enroll from your password manager if necessary.
-- Unlock starts one local agent per profile. It decrypts once with Touch ID, disables core dumps and serves requests on a Unix socket in a private directory scoped to the user and login session. A continuous clock counts sleep toward the deadline. The agent exits on lock, expiry or a logout notification. Reboot discards the session. Locking the screen does **not** lock the profile.
-- **Any process running as your user in the same session can retrieve an unlocked pair.** Only unlock while you trust local software. A child command and its descendants may copy, log or retain the credentials after lock. Avoid environment dumps, debug tracing and untrusted commands. The timeout limits new reads, not the lifetime of the remote API key.
-- No plaintext credential file is created. Process memory is not guaranteed to be zeroized. The build is locally ad hoc signed. A rebuild may cause a macOS Keychain access prompt. Only approve binaries you trust.
-- Network routing and IP restrictions are independent of this tool.
+## First use
 
-## Verification
+```sh
+touchvault add example
+touchvault run example --once -- python3 my_script.py
+```
 
-`make test` runs CLI and agent tests with simulated credentials. `make test-keychain` stores and reads an encrypted dummy item on the real device. `make test-touchid` also asks for Touch ID and verifies decryption. The Keychain tests remove their temporary entry on normal exit.
+Enter the access key and secret at the hidden terminal prompts. Keep a recovery copy in your password manager. The child receives `EXAMPLE_ACCESS_KEY` and `EXAMPLE_ACCESS_KEY_SECRET`. The parent shell stays unchanged. Profile names start with a lowercase letter and can contain up to 32 lowercase ASCII letters, digits or underscores.
+
+Use `--once` for sensitive commands. It requires a fresh biometric approval, leaves no cached grant, and refuses to run while that profile is already unlocked. A command can still save what it receives.
+
+## Reuse a session
+
+```sh
+touchvault unlock example --ttl 30m
+touchvault run example -- sh -c 'test -n "$EXAMPLE_ACCESS_KEY_SECRET" && echo Ready'
+touchvault status example
+touchvault status
+touchvault lock example
+touchvault lock --all
+```
+
+The default is one hour. Durations range from `1s` to `24h` with s, m or h suffixes. Usage never extends the deadline. Screen lock and sleep end the session by default. To deliberately allow access during screen lock and sleep, use `touchvault unlock example --ttl 24h --keep-on-screen-lock`. Sleep time counts toward expiry in either mode. Status without a name lists active sessions. Unknown and inactive profiles both report locked.
+
+`touchvault remove example` asks you to type the profile name, ends its session and deletes the local entry. Rotate or revoke the API key separately with the provider. A local lock cannot recall credentials already given to a process.
+
+## File descriptor delivery
+
+Use `--delivery fd` to keep credential values out of the child's environment. The child gets the descriptor number in `TOUCHVAULT_FD`. Read a single JSON object to EOF and close the descriptor before launching other processes.
+
+```sh
+touchvault run example --once --delivery fd -- python3 my_script.py
+```
+
+```python
+import json
+import os
+
+with os.fdopen(int(os.environ.pop("TOUCHVAULT_FD"))) as stream:
+    pair = json.load(stream)
+# Use pair["key"] and pair["secret"] without printing them.
+```
+
+## Optional per-profile settings
+
+Save JSON in `~/.config/touchvault/policies.json` with mode 600. No credentials belong in this file.
+
+```json
+{
+  "example": {"defaultTTL": "15m", "maxTTL": "2h", "allowKeep": false},
+  "sensitive": {"onceOnly": true, "requireFD": true}
+}
+```
+
+Omitted settings use the defaults above. An omitted default TTL is capped at maxTTL. A profile with requireFD needs an explicit `--delivery fd`. Lock existing sessions before changing policy. Settings are guardrails for your own CLI usage. Your account can edit them.
+
+## Security and testing
+
+**Any software acting as you in the unlocked login session can invoke the genuine CLI to access the pair.** Only unlock around software you trust. Prefer `--once` when running automation. See [the security model](SECURITY.md) for the remaining limits, release verification and vulnerability reporting.
+
+- `make test` checks the command and agent with isolated, fake credentials.
+- `make test-keychain` creates and removes a dummy Keychain item.
+- `make test-touchid` also requests a real fingerprint to decrypt the legacy format.
+- `make package` produces a locally signed zip and a SHA-256 checksum in `.build`.
+
+[Release checklist](RELEASING.md) · [MIT license](LICENSE)

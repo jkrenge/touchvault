@@ -14,6 +14,7 @@ struct Pair: Codable {
 
 // Only the public half of the device key is needed for enrollment.
 struct Envelope: Codable {
+    let version: Int?
     let deviceKey: Data
     let ephemeralPublic: Data
     let ciphertext: Data
@@ -32,23 +33,44 @@ struct Envelope: Codable {
         let device = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: acl)
         let ephemeral = P256.KeyAgreement.PrivateKey()
         let shared = try ephemeral.sharedSecretFromKeyAgreement(with: device.publicKey)
+        version = 1
         deviceKey = device.dataRepresentation
         ephemeralPublic = ephemeral.publicKey.x963Representation
         ciphertext = try AES.GCM.seal(JSONEncoder().encode(pair), using: Self.derive(shared, name)).combined!
     }
 
-    func open(for name: String) throws -> Pair {
+    func open(for name: String, reason: String = "Verify TouchVault test credentials") throws -> Pair {
+        // Early builds wrote this same format with no version field.
+        guard (version ?? 1) == 1, ephemeralPublic.count == 65, !deviceKey.isEmpty,
+              ciphertext.count >= 28, ciphertext.count < 65536 else {
+            throw Failure("Unsupported or malformed Keychain entry.")
+        }
         let context = LAContext()
-        context.localizedReason = "Unlock TouchVault credentials for \(name)"
+        context.localizedReason = reason
         context.localizedFallbackTitle = ""
+        context.touchIDAuthenticationAllowableReuseDuration = 0
         defer { context.invalidate() }
+        // Require biometrics independently of the stored key's access control.
+        let done = DispatchSemaphore(value: 0)
+        final class Approval: @unchecked Sendable { var granted = false }
+        let result = Approval()
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, _ in
+            result.granted = ok
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + 90) == .success, result.granted else {
+            throw Failure("Touch ID cancelled, failed or unavailable.")
+        }
         let device = try SecureEnclave.P256.KeyAgreement.PrivateKey(
             dataRepresentation: deviceKey, authenticationContext: context)
         let peer = try P256.KeyAgreement.PublicKey(x963Representation: ephemeralPublic)
         let shared = try device.sharedSecretFromKeyAgreement(with: peer)
         let data = try AES.GCM.open(AES.GCM.SealedBox(combined: ciphertext),
                                     using: Self.derive(shared, name))
-        return try JSONDecoder().decode(Pair.self, from: data)
+        let pair = try JSONDecoder().decode(Pair.self, from: data)
+        guard [pair.key, pair.secret].allSatisfy({ !$0.isEmpty && $0.utf8.count < 4095 && !$0.utf8.contains(0) })
+        else { throw Failure("Invalid credential data.") }
+        return pair
     }
 }
 

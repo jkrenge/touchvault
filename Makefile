@@ -1,9 +1,9 @@
 BIN := .build/touchvault
 SOURCES := $(wildcard Sources/*.swift)
 
-$(BIN): $(SOURCES)
+$(BIN): $(SOURCES) Sources/Audit.h Makefile
 	mkdir -p .build
-	swiftc -O $(SOURCES) -o $@
+	swiftc -O -import-objc-header Sources/Audit.h $(SOURCES) -lbsm -o $@
 	codesign -f -s - --options runtime --identifier io.github.jkrenge.touchvault $@
 
 install: $(BIN)
@@ -27,3 +27,8 @@ test-touchid: .build/keychain-test
 	$< --interactive
 
 .PHONY: test-keychain test-touchid
+
+package:
+	bash scripts/package.sh
+
+.PHONY: package
