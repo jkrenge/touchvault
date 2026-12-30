@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 let usage = """
-TouchVault 1.0.0
+TouchVault \(version)
 touchvault add PROFILE
 touchvault unlock PROFILE [--ttl 1h] [--keep-on-screen-lock]
 touchvault status [PROFILE]

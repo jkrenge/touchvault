@@ -46,7 +46,7 @@ sleep 1.3
 test "$("$cli" status "$name")" = locked
 reject "$cli" run "$name" -- true
 
-test "$("$cli" --version)" = "touchvault 1.0.0"
+test "$("$cli" --version)" = "touchvault 1.0.1"
 reject "$cli" unlock "$name" --ttl 1h --ttl 2h
 reject "$cli" run "$name" --once --delivery file -- true
 "$cli" run "$name" --once --delivery fd -- python3 -c '
