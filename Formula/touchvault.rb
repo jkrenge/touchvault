@@ -1,7 +1,9 @@
 class Touchvault < Formula
   desc "Use Touch ID to grant time-limited CLI access to Keychain credentials"
   homepage "https://github.com/jkrenge/touchvault"
-  url "https://github.com/jkrenge/touchvault.git", tag: "v1.0.0"
+  # The tap is also the private source repository. Reuse its authenticated clone.
+  url "file://#{File.expand_path("..", __dir__)}", using: :git,
+      tag: "v1.0.0", revision: "136b10c25d06d337b5f857c4573dd448f68bb7c3"
   version "1.0.0"
   license "MIT"
 

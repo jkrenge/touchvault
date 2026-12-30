@@ -17,10 +17,12 @@ Include `~/.local/bin` in PATH. For Homebrew with authenticated Git access, use 
 
 ```sh
 brew tap jkrenge/touchvault https://github.com/jkrenge/touchvault.git
+# On Homebrew versions that require tap approval, review the formula first.
+brew trust --formula jkrenge/touchvault/touchvault
 brew install --build-from-source jkrenge/touchvault/touchvault
 ```
 
-Use one installation at a time. Run `touchvault lock --all` **before upgrading**. For pre-1.0 builds, lock each profile with the old binary before switching. The Keychain format is backwards readable by 1.0. No re-enrollment is required for a normal upgrade. Keychain may ask you to approve a rebuilt executable. Check its origin first.
+The formula builds the pinned release commit from the tap checkout. Skip the trust command on older Homebrew versions without it. Use one installation at a time. Run `touchvault lock --all` **before upgrading**. For pre-1.0 builds, lock each profile with the old binary before switching. The Keychain format is backwards readable by 1.0. No re-enrollment is required for a normal upgrade. Keychain may ask you to approve a rebuilt executable. Check its origin first.
 
 ## First use
 
