@@ -2,8 +2,8 @@ class Touchvault < Formula
   desc "Use Touch ID to grant time-limited CLI access to Keychain credentials"
   homepage "https://github.com/jkrenge/touchvault"
   url "https://github.com/jkrenge/touchvault.git",
-      tag: "v1.0.1", revision: "c9bb6f5c6e5597cc943c8978503638a0b778bd1c"
-  version "1.0.1"
+      tag: "v1.1.0", revision: "5a99b37d91d405f3d2c660fc9f32cb33fffe9583"
+  version "1.1.0"
   license "MIT"
 
   depends_on xcode: :build
