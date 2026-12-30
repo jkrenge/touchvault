@@ -1,5 +1,11 @@
 # TouchVault security model
 
+## Reporting
+
+[Report a vulnerability privately on GitHub](https://github.com/jkrenge/touchvault/security/advisories/new). Include the affected version, macOS version, impact and a minimal example using dummy data. Never include actual keys, Keychain exports or memory dumps. Please keep security reports out of public issues and pull requests.
+
+Security fixes target the latest release. Check the [release notes](https://github.com/jkrenge/touchvault/releases) before reporting an issue on an older version.
+
 ## Boundary
 
 TouchVault protects local storage and limits how long new reads are allowed after Touch ID approval. It assumes a trusted macOS installation, trusted build, trusted login account and trusted commands. It cannot isolate a malicious program running as you from a CLI that you are free to invoke. Use short sessions or one-time access and limit the scope and lifetime of the provider's key.
@@ -15,7 +21,3 @@ TouchVault protects local storage and limits how long new reads are allowed afte
 ## Recovering a 1.0.0 session
 
 The 1.0.0 agent also checks the code hash for lock requests. Lock before upgrading. If the executable has already been replaced and lock fails, review `pgrep -u "$(id -u)" -fl 'touchvault _serve'`. To terminate all matching agents owned by you, use `pkill -u "$(id -u)" -f 'touchvault _serve'`. This user-scoped form of `pkill -f 'touchvault _serve'` avoids targeting other accounts. Verify with `touchvault status`. This does not revoke copies already issued.
-
-## Reporting
-
-Use [GitHub’s private vulnerability report form](https://github.com/jkrenge/touchvault/security/advisories/new) when available. Otherwise contact the repository owner privately with the affected version, OS, impact and a minimal example using dummy data. Never include actual keys, Keychain exports or memory dumps. Avoid public issues containing sensitive details.

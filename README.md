@@ -2,18 +2,30 @@
 
 Use Touch ID to give a command temporary access to an API key pair on macOS. Store the pair once in Keychain, then approve each command individually or unlock one profile for a limited time.
 
-Requires a Touch ID Mac with enrolled fingerprints, an active desktop session and a Secure Enclave. Target macOS 13 or later with current Xcode tools. Built and tested on Apple silicon.
+[Latest release](https://github.com/jkrenge/touchvault/releases/latest) · [MIT license](LICENSE) · [Security model](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+```sh
+touchvault add example
+touchvault run example --once -- sh -c 'test -n "$EXAMPLE_ACCESS_KEY_SECRET" && echo Ready'
+```
+
+The first command asks for a key and secret without echoing them. The second prompts for Touch ID and checks that the child received the secret without printing it. Use dummy values to try it. Run `touchvault remove example` to delete the local entry.
+
+**Requirements** — macOS 13 or later, a Secure Enclave, enrolled Touch ID and an active desktop session. Tested on Apple silicon. Building from source requires current Xcode tools.
 
 ## Install
 
-Clone the repository and build from its root.
+Build from source with the commands below. The [Apple silicon release archives](https://github.com/jkrenge/touchvault/releases) are ad hoc signed and have no Apple notarization. See the [verification instructions](RELEASING.md) before using a download.
 
 ```sh
+git clone https://github.com/jkrenge/touchvault.git
+cd touchvault
 make install
+export PATH="$HOME/.local/bin:$PATH"
 touchvault --version
 ```
 
-Include `~/.local/bin` in PATH. For Homebrew, use the repository as a tap.
+Keep `~/.local/bin` on PATH in new shells. For Homebrew, use the repository as a tap.
 
 ```sh
 brew tap jkrenge/touchvault https://github.com/jkrenge/touchvault.git
@@ -24,7 +36,7 @@ brew install --build-from-source jkrenge/touchvault/touchvault
 
 The formula builds the pinned release commit over HTTPS. Skip the trust command on older Homebrew versions without it. Use one installation at a time. Run `touchvault lock --all` **before upgrading**. For pre-1.0 builds, lock each profile with the old binary before switching. The Keychain format is backwards readable by 1.0. No re-enrollment is required for a normal upgrade. Keychain may ask you to approve a rebuilt executable. Check its origin first.
 
-## First use
+## Use a key in a script
 
 ```sh
 touchvault add example
@@ -86,7 +98,7 @@ Omitted settings use the defaults above. An omitted default TTL is capped at max
 
 ## Security and testing
 
-**Any software acting as you in the unlocked login session can invoke the genuine CLI to access the pair.** Only unlock around software you trust. Prefer `--once` when running automation. See [the security model](SECURITY.md) for the remaining limits, release verification and vulnerability reporting.
+**Any software acting as you in the unlocked login session can invoke the genuine CLI to access the pair.** Only unlock around software you trust. Prefer `--once` when running automation. See [the security model](SECURITY.md) for the remaining limits and [report vulnerabilities privately](https://github.com/jkrenge/touchvault/security/advisories/new).
 
 - `make test` checks the command and agent with isolated, fake credentials.
 - `make test-desktop` uses dummy data and waits for you to lock, sleep or switch users and return. It never initiates the event.
