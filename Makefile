@@ -1,9 +1,10 @@
+TARGET := $(shell uname -m)-apple-macosx13.0
 BIN := .build/touchvault
 SOURCES := $(wildcard Sources/*.swift)
 
 $(BIN): $(SOURCES) Sources/Audit.h Makefile
 	mkdir -p .build
-	swiftc -O -import-objc-header Sources/Audit.h $(SOURCES) -lbsm -o $@
+	swiftc -target $(TARGET) -O -import-objc-header Sources/Audit.h $(SOURCES) -lbsm -o $@
 	codesign -f -s - --options runtime --identifier io.github.jkrenge.touchvault $@
 
 install: $(BIN)
@@ -11,13 +12,13 @@ install: $(BIN)
 	install -m 755 $(BIN) ~/.local/bin/touchvault
 
 test: $(BIN)
-	bash Tests/smoke.sh
+	TARGET=$(TARGET) bash Tests/smoke.sh
 
 .PHONY: install test
 
-.build/keychain-test: Tests/Keychain.swift Sources/Vault.swift
+.build/keychain-test: Tests/Keychain.swift Sources/Vault.swift Makefile
 	mkdir -p .build
-	swiftc $^ -o $@
+	swiftc -target $(TARGET) $(filter %.swift,$^) -o $@
 	codesign -f -s - --options runtime $@
 
 test-keychain: .build/keychain-test
@@ -32,3 +33,8 @@ package:
 	bash scripts/package.sh
 
 .PHONY: package
+
+test-desktop:
+	TARGET=$(TARGET) bash Tests/desktop.sh
+
+.PHONY: test-desktop

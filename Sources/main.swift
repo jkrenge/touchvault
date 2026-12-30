@@ -36,7 +36,14 @@ func execute(_ command: [String], pair: Pair, name: String, useFD: Bool) throws 
         let fd = fcntl(sockets[0], F_DUPFD, 3)
         close(sockets[0])
         let data = try JSONEncoder().encode(pair)
-        guard fd >= 3, data.withUnsafeBytes({ send(sockets[1], $0.baseAddress, $0.count, MSG_DONTWAIT) }) == data.count,
+        // The child cannot drain the socket until exec. Queue even a fully
+        // JSON-escaped pair in one nonblocking write or fail before exec.
+        var capacity: Int32 = 65536
+        let size = socklen_t(MemoryLayout.size(ofValue: capacity))
+        guard fd >= 3, data.count <= capacity,
+              setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &capacity, size) == 0,
+              setsockopt(sockets[1], SOL_SOCKET, SO_SNDBUF, &capacity, size) == 0,
+              data.withUnsafeBytes({ send(sockets[1], $0.baseAddress, $0.count, MSG_DONTWAIT) }) == data.count,
               setenv("TOUCHVAULT_FD", String(fd), 1) == 0 else { throw Failure("Cannot deliver credential descriptor.") }
     } else {
         guard setenv(key, pair.key, 1) == 0, setenv(secret, pair.secret, 1) == 0
@@ -74,7 +81,11 @@ func run(_ agent: Agent, _ options: [String]) throws {
             guard try agent.idle() else { throw Failure("Lock the cached session before using --once.") }
             let lifetime = try Lifetime(keep: false)
             guard lifetime.active() else { throw Failure("Active desktop required.") }
-            let credential = try unlockPair(name, "Use \(name) once for a single command without caching")
+            let executable = (command[0] as NSString).lastPathComponent
+            guard !executable.isEmpty, executable.count <= 120,
+                  executable.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) })
+            else { throw Failure("Invalid executable name for Touch ID prompt.") }
+            let credential = try unlockPair(name, "Use \(name) once with \(executable) without caching")
             guard lifetime.active() else { throw Failure("Desktop no longer active.") }
             return credential
         }
@@ -92,23 +103,22 @@ func main(_ args: [String]) throws {
     if args == ["--version"] { print("touchvault \(version)"); return }
     try Runtime.prepare()
     if args == ["lock","--all"] || args == ["status"] {
-        try Runtime.exclusive {
-            var failures = 0, count = 0
-            for name in try Runtime.profiles() {
-                do {
-                    let agent = try Agent(name)
-                    if args[0] == "lock" {
-                        if try agent.stop() { count += 1 }
-                    } else if let data = try agent.request(Agent.status) {
-                        print(name, String(decoding: data, as: UTF8.self))
-                        count += 1
-                    }
-                } catch { failures += 1; print(name, "unconfirmed") }
-            }
-            guard failures == 0 else { throw Failure("Could not verify every session.") }
-            if count == 0 { print("No active sessions.") }
-            else if args[0] == "lock" { print("Locked \(count) session(s).") }
+        // A prompt for another profile must never block revocation.
+        var failures = 0, count = 0
+        for name in try Runtime.profiles() {
+            do {
+                let agent = try Agent(name)
+                if args[0] == "lock" {
+                    if try agent.stop() { count += 1 }
+                } else if let data = try agent.request(Agent.status) {
+                    print(name, String(decoding: data, as: UTF8.self))
+                    count += 1
+                }
+            } catch { failures += 1; print(name, "unconfirmed") }
         }
+        guard failures == 0 else { throw Failure("Could not verify every session.") }
+        if count == 0 { print("No active sessions.") }
+        else if args[0] == "lock" { print("Locked \(count) session(s).") }
         return
     }
     guard args.count >= 2 else { throw Failure(usage) }
@@ -146,14 +156,14 @@ func main(_ args: [String]) throws {
         let status = try agent.request(Agent.status)
         print(status.map { String(decoding: $0, as: UTF8.self) } ?? "locked")
     case "lock" where args.count == 2:
-        try Runtime.exclusive {
-            print(try agent.stop() ? "Locked \(name)." : "No active session for \(name).")
-        }
+        print(try agent.stop() ? "Locked \(name)." : "No active session for \(name).")
     case "remove" where args.count == 2:
         guard isatty(STDIN_FILENO) == 1 else { throw Failure("Interactive confirmation required.") }
         print("Permanently delete \(name) from Keychain? Type the profile name to confirm.")
         guard readLine() == name else { throw Failure("Cancelled.") }
+        _ = try agent.stop()
         try Runtime.exclusive {
+            // Cover an unlock that completed between the first stop and the gate.
             _ = try agent.stop()
             try Vault.remove(name)
         }

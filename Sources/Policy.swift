@@ -27,7 +27,7 @@ struct Policy {
         #if FIXTURE
         let path = Runtime.root + "/policies.json"
         #else
-        let path = NSHomeDirectory() + "/.config/touchvault/policies.json"
+        let path = try Runtime.home() + "/.config/touchvault/policies.json"
         #endif
         let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if fd < 0 && errno == ENOENT { return Policy() }
@@ -65,6 +65,14 @@ struct Policy {
 }
 
 enum Runtime {
+    static func home() throws -> String {
+        guard let directory = getpwuid(getuid())?.pointee.pw_dir,
+              let path = String(validatingCString: directory), path.hasPrefix("/") else {
+            throw Failure("Cannot determine the account home directory.")
+        }
+        return path
+    }
+
     static func valid(_ value: String) -> Bool {
         value.range(of: "^[a-z][a-z0-9_]{0,31}\\z", options: .regularExpression) != nil
     }
@@ -73,8 +81,10 @@ enum Runtime {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         let len = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count)
         guard len > 1, len <= buffer.count else { return "" }
-        #if FIXTURE
-        return String(cString: buffer) + "tv-test"
+        #if LIVE_DESKTOP && FIXTURE
+        return String(cString: buffer) + "tv-desktop"
+        #elseif FIXTURE
+        return String(cString: buffer) + "tv-tests"
         #else
         return String(cString: buffer) + "tv1"
         #endif

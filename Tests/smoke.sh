@@ -1,17 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p .build/tests
-swiftc -D FIXTURE -import-objc-header Sources/Audit.h Sources/{main,Agent,Vault,Peer,Policy,Lifetime}.swift Tests/Fixture.swift -lbsm -o .build/tests/cli
+flags=(-target "${TARGET:-$(uname -m)-apple-macosx13.0}" -D FIXTURE -import-objc-header Sources/Audit.h -lbsm)
+sources=(Sources/{Agent,Vault,Peer,Policy,Lifetime}.swift Tests/Fixture.swift)
+swiftc "${flags[@]}" "${sources[@]}" Tests/Boundaries.swift -o .build/tests/boundaries
+HOME=/nonexistent .build/tests/boundaries
+swiftc "${flags[@]}" "${sources[@]}" Sources/main.swift -o .build/tests/cli
 cli=.build/tests/cli
 codesign -f -s - --options runtime "$cli"
 name="test_$$"
-root="$(getconf DARWIN_USER_TEMP_DIR)tv-test"
+root="$(getconf DARWIN_USER_TEMP_DIR)tv-tests"
 policy="$root/policies.json"
 test ! -e "$policy"
 test ! -e "$root/.screen-locked"
 cleanup() {
     "$cli" lock --all >/dev/null || true
-    rm -f "$policy" "$root/.screen-locked"
+    rm -f "$policy" "$root/.screen-locked" "$root/.hold" "$root/.hold.ready"
 }
 trap cleanup EXIT
 reject() {
@@ -77,6 +81,53 @@ rm "$root/.screen-locked"
 "$cli" unlock "$name" --ttl 5m
 "$cli" lock --all | grep 'Locked 2'
 test "$("$cli" status)" = "No active sessions."
+# Keep the approval gate busy, including during a one-time approval.
+for mode in unlock once; do
+    "$cli" unlock "$name" --ttl 1m
+    "$cli" unlock "${name}_other" --ttl 1m
+    touch "$root/.hold"
+    if test "$mode" = unlock; then
+        "$cli" unlock "${name}_pending" --ttl 1m &
+    else
+        "$cli" run "${name}_pending" --once -- /usr/bin/true &
+    fi
+    pending=$!
+    for i in {1..100}; do
+        test -f "$root/.hold.ready" && break
+        sleep 0.05
+    done
+    test -f "$root/.hold.ready"
+    "$cli" lock "$name" | grep "Locked $name"
+    reject "$cli" run "$name" -- true
+    if test "$mode" = unlock; then
+        # The not-yet-listening agent is correctly reported as unconfirmed.
+        reject "$cli" lock --all
+    else
+        grep 'once with true' "$root/.hold.ready"
+        "$cli" lock --all
+    fi
+    reject "$cli" run "${name}_other" -- true
+    rm "$root/.hold" "$root/.hold.ready"
+    wait "$pending"
+    "$cli" lock --all
+done
+
+# Replace the path while the old code is running. The new signature cannot
+# read the old payload but must still be able to release its lease.
+"$cli" unlock "$name" --ttl 1m
+cp "$cli" "$cli.next"
+codesign -f -s - --identifier io.github.jkrenge.touchvault.replacement --options runtime "$cli.next"
+mv "$cli.next" "$cli"
+"$cli" status "$name" | grep '^unlocked'
+reject "$cli" run "$name" -- true
+"$cli" lock "$name" | grep "Locked $name"
+test "$("$cli" status "$name")" = locked
+
+"$cli" run "${name}_large" --once --delivery fd -- python3 -c '
+import os, json
+with os.fdopen(int(os.environ["TOUCHVAULT_FD"])) as f:
+    assert json.load(f) == dict.fromkeys(("key", "secret"), chr(1) * 4094)
+'
 umask 077
 printf '{"%s":{"defaultTTL":"2m","maxTTL":"3m","allowKeep":false,"requireFD":true}}' "$name" > "$policy"
 reject "$cli" unlock "$name" --ttl 4m

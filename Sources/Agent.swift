@@ -66,7 +66,7 @@ struct Agent {
         }
         defer { close(fd) }
         try secure(fd)
-        try Peer(fd).authorize(command)
+        try Peer.authorize(fd, command: command)
         var byte = command
         guard send(fd, &byte, 1, 0) == 1 else { throw Failure("Session unavailable.") }
         var data = Data()
@@ -90,7 +90,7 @@ struct Agent {
         worker.standardInput = FileHandle.nullDevice
         worker.standardOutput = ready
         worker.standardError = FileHandle.standardError
-        worker.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]
+        worker.environment = ["HOME": try Runtime.home(), "PATH": "/usr/bin:/bin"]
         try worker.run()
         let result = ready.fileHandleForReading.readDataToEndOfFile()
         guard result == Data("ready".utf8) else {
@@ -124,7 +124,7 @@ struct Agent {
             unlink(path)
             fd = try endpoint(true)
             let reason = "Unlock \(name) for \(duration(seconds))" +
-                (keep ? ", including while the screen is locked" : ", until screen lock or sleep")
+                (keep ? ", including during screen lock, sleep and user switching" : ", until screen lock or sleep")
             let pair = try unlockPair(name, reason)
             guard lifetime.active(), listen(fd, 8) == 0 else { throw Failure("Unable to start session.") }
             return try JSONEncoder().encode(pair)
@@ -145,10 +145,9 @@ struct Agent {
             defer { close(client) }
             do {
                 try secure(client)
-                let peer = try Peer(client)
                 var command: UInt8 = 0
                 guard recv(client, &command, 1, 0) == 1 else { continue }
-                try peer.authorize(command)
+                try Peer.authorize(client, command: command)
                 guard ContinuousClock.now < deadline, lifetime.active() else { return }
                 let response: Data
                 switch command {

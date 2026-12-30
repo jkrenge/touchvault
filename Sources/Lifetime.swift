@@ -4,6 +4,8 @@ import Foundation
 final class Lifetime {
     private let session: SecuritySessionId
     private let keep: Bool
+    private let started = ContinuousClock.now
+    private let awake = SuspendingClock.now
     private var observers: [(NotificationCenter,NSObjectProtocol)] = []
 
     init(keep: Bool) throws {
@@ -23,11 +25,18 @@ final class Lifetime {
         observers.append((center, observer))
     }
 
+    static func slept(elapsed: Duration, running: Duration) -> Bool {
+        // Continuous time includes sleep. Tolerate jitter between clock reads.
+        elapsed - running > .milliseconds(250)
+    }
+
     func active() -> Bool {
+        if !keep && Self.slept(elapsed: started.duration(to: .now),
+                               running: awake.duration(to: .now)) { return false }
         // Recheck at request time, including immediately after wake.
         var current: SecuritySessionId = 0
         guard SessionGetInfo(session, &current, nil) == 0, current == session else { return false }
-        #if FIXTURE
+        #if FIXTURE && !LIVE_DESKTOP
         return keep || !FileManager.default.fileExists(atPath: Runtime.root + "/.screen-locked")
         #else
         guard let state = CGSessionCopyCurrentDictionary() as? [String:Any],
