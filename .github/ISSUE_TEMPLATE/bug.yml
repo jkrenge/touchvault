@@ -1,0 +1,28 @@
+name: Bug report
+description: Report unexpected behavior using dummy credentials.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. [Report security vulnerabilities privately](https://github.com/jkrenge/touchvault/security/advisories/new).
+        Please omit real credentials, environment dumps, Keychain exports and personal paths.
+  - type: input
+    id: versions
+    attributes:
+      label: TouchVault version, macOS version and install method
+      placeholder: 1.0.1, macOS 15, Homebrew
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce with dummy data
+      description: Include any relevant flags, such as --once or --delivery fd.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
