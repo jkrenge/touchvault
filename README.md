@@ -115,6 +115,25 @@ with os.fdopen(int(os.environ.pop("TOUCHVAULT_FD"))) as stream:
 
 ## AI coding agents
 
+**On a new Mac, copy this prompt into your coding agent.**
+
+```text
+Install the TouchVault skill for yourself on this Mac, for my user account.
+If the CLI is missing or lacks the skill command, follow the installation
+instructions at https://github.com/jkrenge/touchvault#install.
+
+Run `touchvault skill` to preview the instructions. Install only your own skill:
+- Codex: run `touchvault skill install codex`.
+- Claude Code: run `touchvault skill install claude`.
+- Other agents: if you support SKILL.md, save the preview unchanged as
+  touchvault/SKILL.md in your user-level skills directory. If you don't
+  support it, tell me instead of changing unrelated settings.
+
+Preserve existing edits. Verify the installed file against `touchvault skill`,
+then tell me how to invoke it and whether I need a new session.
+Do not request, read, create or unlock any credentials.
+```
+
 Install the bundled skill for [Codex](https://developers.openai.com/codex/skills/) and [Claude Code](https://code.claude.com/docs/en/skills). Use either name alone to install for just that agent. The installer writes only a Markdown file for each agent and preserves existing edits.
 
 ```sh
