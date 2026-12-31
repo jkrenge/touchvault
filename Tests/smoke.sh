@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p .build/tests
 flags=(-target "${TARGET:-$(uname -m)-apple-macosx13.0}" -D FIXTURE -import-objc-header Sources/Audit.h -lbsm)
-sources=(Sources/{Agent,Vault,Credential,Peer,Policy,Lifetime}.swift Tests/Fixture.swift)
+sources=(Sources/{Agent,Vault,Credential,Peer,Policy,Lifetime,Skill}.swift Tests/Fixture.swift)
 swiftc "${flags[@]}" "${sources[@]}" Tests/Boundaries.swift -o .build/tests/boundaries
 HOME=/nonexistent .build/tests/boundaries
 swiftc "${flags[@]}" "${sources[@]}" Sources/main.swift -o .build/tests/cli
@@ -46,7 +46,7 @@ sleep 1.3
 test "$("$cli" status "$name")" = locked
 reject "$cli" run "$name" -- true
 
-test "$("$cli" --version)" = "touchvault 1.1.0"
+test "$("$cli" --version)" = "touchvault 1.2.0"
 reject "$cli" unlock "$name" --ttl 1h --ttl 2h
 reject "$cli" run "$name" --once --delivery file -- true
 "$cli" run "$name" --once --delivery fd -- python3 -c '

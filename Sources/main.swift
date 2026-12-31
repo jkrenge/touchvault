@@ -11,6 +11,7 @@ touchvault status [PROFILE]
 touchvault run PROFILE [--once] [--delivery env|fd] -- COMMAND [ARG ...]
 touchvault lock PROFILE | --all
 touchvault remove PROFILE
+touchvault skill [install codex|claude [--project]]
 touchvault --version
 """
 
@@ -101,6 +102,7 @@ func run(_ agent: Agent, _ options: [String]) throws {
 func main(_ args: [String]) throws {
     if args.isEmpty || args == ["--help"] || args == ["help"] { print(usage); return }
     if args == ["--version"] { print("touchvault \(version)"); return }
+    if args.first == "skill" { try Skill.run(args.dropFirst()); return }
     try Runtime.prepare()
     if args == ["lock","--all"] || args == ["status"] {
         // A prompt for another profile must never block revocation.

@@ -12,6 +12,7 @@ install: $(BIN)
 	install -m 755 $(BIN) ~/.local/bin/touchvault
 
 test: $(BIN)
+	bash Tests/skill.sh
 	TARGET=$(TARGET) bash Tests/smoke.sh
 
 .PHONY: install test

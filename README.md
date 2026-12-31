@@ -115,7 +115,18 @@ with os.fdopen(int(os.environ.pop("TOUCHVAULT_FD"))) as stream:
 
 ## AI coding agents
 
-An agent that can run shell commands as you can also call TouchVault while a profile is unlocked. Prefer a scoped API key and a reviewed script invoked with `--once --delivery fd`. Check the script and arguments before approving an interpreter such as Python. Avoid commands that dump the environment or log credentials into chat or tool output. Run `touchvault lock --all` when finished.
+Install the bundled skill for [Codex](https://developers.openai.com/codex/skills/) and [Claude Code](https://code.claude.com/docs/en/skills). Use either name alone to install for just that agent. The installer writes only a Markdown file for each agent and preserves existing edits.
+
+```sh
+touchvault skill                          # Preview the instructions
+touchvault skill install codex claude    # Install for your user
+# Add --project to install in the current project instead.
+# Start a new agent session and ask:
+# Codex:       $touchvault Check the variable names for my example profile.
+# Claude Code: /touchvault Check the variable names for my example profile.
+```
+
+The skill grants no access by itself. An agent that can run shell commands as you can use an unlocked profile. Prefer a scoped key and `--once` with a reviewed command. [Read the security model](SECURITY.md).
 
 ## Optional per-profile settings
 
